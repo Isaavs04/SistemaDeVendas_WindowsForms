@@ -106,7 +106,10 @@
             // 
             // btnAlterar
             // 
-            this.btnAlterar.Location = new System.Drawing.Point(95, -2);
+            this.btnAlterar.Location = new System.Drawing.Point(108, -2);
+            this.btnAlterar.Size = new System.Drawing.Size(146, 54);
+            this.btnAlterar.Text = "Alterar carrinho";
+            this.btnAlterar.Visible = true;
             // 
             // btnNovo
             // 
@@ -115,8 +118,10 @@
             // 
             // btnSalvar
             // 
-            this.btnSalvar.Location = new System.Drawing.Point(724, -2);
-            this.btnSalvar.Visible = false;
+            this.btnSalvar.Location = new System.Drawing.Point(674, -2);
+            this.btnSalvar.Size = new System.Drawing.Size(146, 54);
+            this.btnSalvar.Text = "Salvar carrinho";
+            this.btnSalvar.Visible = true;
             // 
             // pictureBox3
             // 
