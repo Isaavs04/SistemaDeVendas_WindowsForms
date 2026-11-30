@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
+using System.Data.SqlClient;
 using System.Drawing;
 using System.Linq;
 //Bibliotecas para validação do CEP
@@ -15,6 +16,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml.Linq;
 using static System.Windows.Forms.VisualStyles.VisualStyleElement;
+using Ativ_Sistema_de_Vendas.BancoDados;
 namespace Ativ_Sistema_de_Vendas
 {
     public partial class FrmCliente : Form
@@ -24,9 +26,13 @@ namespace Ativ_Sistema_de_Vendas
         [DllImport("user32.dll")]
         public static extern bool ReleaseCapture();
 
+        private bool alterandoCliente;
+        private int codigoClienteConsultado;
+
         public FrmCliente()
         {
             InitializeComponent();
+            cBoxStatus.Items.AddRange(new object[] { "Ativo", "Inativo" });
         }
 
         private void panel3_Paint(object sender, PaintEventArgs e)
@@ -52,6 +58,8 @@ namespace Ativ_Sistema_de_Vendas
         private bool validoCPF()
         {
             string cpf = txtCpf.Text;
+            if (cpf.Length != 11 || !cpf.All(char.IsDigit))
+                return false;
             int soma = 0, num = 10, mult = 0, resto = 0, Pdig = 0, Sdig = 0;
 
             //CPFs como esses são falsos mesmo passando no teste, por isso
@@ -295,8 +303,8 @@ namespace Ativ_Sistema_de_Vendas
 
                 if (semNm(nome) && nmTelValido() && validoCPF() && cdClienteValido && limCredValido && numResidenciaVal && semNm(cidade) && semNm(bairro) && semNm(rua))
                 {
-                    //Pode realizar update e insert, pois os dados foram verificados e são válidos
-                    reiniciarTela();
+                    if (salvarCliente())
+                        reiniciarTela();
                 }
             }
             else
@@ -380,6 +388,9 @@ namespace Ativ_Sistema_de_Vendas
             txtBairro.Clear();
             txtNum.Clear();
             txtComplemento.Clear();
+            txtLimiteCredito.Clear();
+            if (alterandoCliente)
+                txtCdCliente.Text = codigoClienteConsultado.ToString();
         }
 
         private void btnExcluir_Click(object sender, EventArgs e)
@@ -404,7 +415,7 @@ namespace Ativ_Sistema_de_Vendas
 
             if (Apagar == DialogResult.Yes)
             {
-                //Coloque o código de exclusão aqui
+                excluirCliente();
             }
             else
             {
@@ -415,6 +426,11 @@ namespace Ativ_Sistema_de_Vendas
 
         private void btnConsultar_Click(object sender, EventArgs e)
         {
+            codigoClienteConsultado = 0;
+            alterandoCliente = false;
+            btnAlterar.Enabled = false;
+            btnExcluir.Enabled = false;
+            txtLimiteCredito.Enabled = false;
             txtNome.Enabled = false;
             txtTelefone.Enabled = false;
             txtCpf.Enabled = false;
@@ -437,12 +453,14 @@ namespace Ativ_Sistema_de_Vendas
 
         private void btnAlterar_Click(object sender, EventArgs e)
         {
+            alterandoCliente = true;
             txtNome.Enabled = true;
             txtTelefone.Enabled = true;
             txtCpf.Enabled = true;
             txtRG.Enabled = true;
             txtRG.Enabled = true;
-            txtCdCliente.Enabled = true;
+            txtCdCliente.Enabled = false;
+            txtLimiteCredito.Enabled = true;
             cBoxUFRG.Enabled = true;
             cBoxStatus.Enabled = true;
             txtCEP.Enabled = true;
@@ -458,6 +476,10 @@ namespace Ativ_Sistema_de_Vendas
 
         private void btnNovo_Click(object sender, EventArgs e)
         {
+            alterandoCliente = false;
+            codigoClienteConsultado = 0;
+            btnAlterar.Enabled = false;
+            btnExcluir.Enabled = false;
             txtNome.Enabled = true;
             txtTelefone.Enabled = true;
             txtCpf.Enabled = true;
@@ -683,9 +705,152 @@ namespace Ativ_Sistema_de_Vendas
 
         private void btnBuscar_Click(object sender, EventArgs e)
         {
-            btnAlterar.Enabled = true;
-            btnExcluir.Enabled = true;
+            buscarCliente();
         }
+        private bool salvarCliente()
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(txtNome.Text) || !txtTelefone.MaskCompleted ||
+                    !txtRG.MaskCompleted || !txtCEP.MaskCompleted ||
+                    string.IsNullOrWhiteSpace(cBoxUFRG.Text) || string.IsNullOrWhiteSpace(cBoxUFEndereco.Text) ||
+                    cBoxStatus.SelectedIndex < 0 || string.IsNullOrWhiteSpace(txtCidade.Text) ||
+                    string.IsNullOrWhiteSpace(txtBairro.Text) || string.IsNullOrWhiteSpace(txtRua.Text))
+                    throw new Exception("Preencha todos os campos obrigatórios. O complemento é opcional.");
+                if (!decimal.TryParse(txtLimiteCredito.Text, out decimal limite))
+                    throw new Exception("Informe um limite de crédito válido.");
+
+                string sql = alterandoCliente
+                    ? @"UPDATE dbo.Cliente SET NomeCliente = @NomeCliente, Telefone = @Telefone,
+                            CPF = @CPF, RG = @RG, UFRG = @UFRG, LimiteCredito = @LimiteCredito,
+                            Status = @Status, CEP = @CEP, UFEndereco = @UFEndereco, Cidade = @Cidade,
+                            Bairro = @Bairro, Rua = @Rua, Numero = @Numero, Complemento = @Complemento
+                        WHERE CdCliente = @CdCliente"
+                    : @"INSERT INTO dbo.Cliente (CdCliente, NomeCliente, Telefone, CPF, RG, UFRG,
+                            LimiteCredito, Status, CEP, UFEndereco, Cidade, Bairro, Rua, Numero, Complemento)
+                        VALUES (@CdCliente, @NomeCliente, @Telefone, @CPF, @RG, @UFRG, @LimiteCredito,
+                            @Status, @CEP, @UFEndereco, @Cidade, @Bairro, @Rua, @Numero, @Complemento)";
+
+                using (SqlConnection conn = new Conexao().conectar())
+                using (SqlCommand cmd = new SqlCommand(sql, conn))
+                {
+                    cmd.Parameters.Add("@CdCliente", SqlDbType.Int).Value =
+                        alterandoCliente ? codigoClienteConsultado : int.Parse(txtCdCliente.Text);
+                    cmd.Parameters.Add("@NomeCliente", SqlDbType.VarChar, 50).Value = txtNome.Text.Trim();
+                    cmd.Parameters.Add("@Telefone", SqlDbType.VarChar, 11).Value = txtTelefone.Text;
+                    cmd.Parameters.Add("@CPF", SqlDbType.Char, 11).Value = txtCpf.Text;
+                    cmd.Parameters.Add("@RG", SqlDbType.Char, 9).Value = txtRG.Text;
+                    cmd.Parameters.Add("@UFRG", SqlDbType.Char, 2).Value = cBoxUFRG.Text;
+                    SqlParameter parametroLimite = cmd.Parameters.Add("@LimiteCredito", SqlDbType.Decimal);
+                    parametroLimite.Precision = 10;
+                    parametroLimite.Scale = 2;
+                    parametroLimite.Value = limite;
+                    cmd.Parameters.Add("@Status", SqlDbType.VarChar, 10).Value = cBoxStatus.Text;
+                    cmd.Parameters.Add("@CEP", SqlDbType.Char, 8).Value = txtCEP.Text;
+                    cmd.Parameters.Add("@UFEndereco", SqlDbType.Char, 2).Value = cBoxUFEndereco.Text;
+                    cmd.Parameters.Add("@Cidade", SqlDbType.VarChar, 30).Value = txtCidade.Text.Trim();
+                    cmd.Parameters.Add("@Bairro", SqlDbType.VarChar, 30).Value = txtBairro.Text.Trim();
+                    cmd.Parameters.Add("@Rua", SqlDbType.VarChar, 50).Value = txtRua.Text.Trim();
+                    cmd.Parameters.Add("@Numero", SqlDbType.Int).Value = int.Parse(txtNum.Text);
+                    cmd.Parameters.Add("@Complemento", SqlDbType.VarChar, 15).Value =
+                        string.IsNullOrWhiteSpace(txtComplemento.Text) ? (object)DBNull.Value : txtComplemento.Text.Trim();
+                    conn.Open();
+                    if (cmd.ExecuteNonQuery() == 0)
+                        throw new Exception("O cliente não foi encontrado para alteração.");
+                }
+                alterandoCliente = false;
+                btnSalvar.Enabled = false;
+                btnAlterar.Enabled = false;
+                btnExcluir.Enabled = false;
+                MessageBox.Show("Cliente salvo com sucesso!");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                mostrarErroBancoCliente(ex);
+                return false;
+            }
+        }
+
+        private void buscarCliente()
+        {
+            try
+            {
+                if (!int.TryParse(txtCdCliente.Text, out int codigo))
+                    throw new Exception("Informe um código de cliente válido.");
+                using (SqlConnection conn = new Conexao().conectar())
+                using (SqlCommand cmd = new SqlCommand("SELECT * FROM dbo.Cliente WHERE CdCliente = @CdCliente", conn))
+                {
+                    cmd.Parameters.Add("@CdCliente", SqlDbType.Int).Value = codigo;
+                    conn.Open();
+                    using (SqlDataReader reader = cmd.ExecuteReader())
+                    {
+                        if (!reader.Read())
+                            throw new Exception("Cliente não encontrado.");
+                        txtNome.Text = reader["NomeCliente"].ToString();
+                        txtTelefone.Text = reader["Telefone"].ToString();
+                        txtCpf.Text = reader["CPF"].ToString();
+                        txtRG.Text = reader["RG"].ToString();
+                        cBoxUFRG.SelectedItem = reader["UFRG"].ToString();
+                        txtLimiteCredito.Text = Convert.ToDecimal(reader["LimiteCredito"]).ToString("0.00");
+                        cBoxStatus.SelectedItem = reader["Status"].ToString();
+                        txtCEP.Text = reader["CEP"].ToString();
+                        cBoxUFEndereco.SelectedItem = reader["UFEndereco"].ToString();
+                        txtCidade.Text = reader["Cidade"].ToString();
+                        txtBairro.Text = reader["Bairro"].ToString();
+                        txtRua.Text = reader["Rua"].ToString();
+                        txtNum.Text = reader["Numero"].ToString();
+                        txtComplemento.Text = reader["Complemento"].ToString();
+                    }
+                }
+                codigoClienteConsultado = codigo;
+                txtCdCliente.Enabled = false;
+                btnBuscar.Visible = false;
+                btnAlterar.Enabled = true;
+                btnExcluir.Enabled = true;
+            }
+            catch (Exception ex)
+            {
+                mostrarErroBancoCliente(ex);
+            }
+        }
+
+        private void excluirCliente()
+        {
+            try
+            {
+                using (SqlConnection conn = new Conexao().conectar())
+                using (SqlCommand cmd = new SqlCommand("DELETE FROM dbo.Cliente WHERE CdCliente = @CdCliente", conn))
+                {
+                    cmd.Parameters.Add("@CdCliente", SqlDbType.Int).Value = codigoClienteConsultado;
+                    conn.Open();
+                    if (cmd.ExecuteNonQuery() == 0)
+                        throw new Exception("Cliente não encontrado para exclusão.");
+                }
+                alterandoCliente = false;
+                reiniciarTela();
+                btnAlterar.Enabled = false;
+                btnExcluir.Enabled = false;
+                btnSalvar.Enabled = false;
+                MessageBox.Show("Cliente excluído com sucesso!");
+            }
+            catch (Exception ex)
+            {
+                mostrarErroBancoCliente(ex);
+            }
+        }
+
+        private void mostrarErroBancoCliente(Exception erro)
+        {
+            SqlException erroSql = erro as SqlException;
+            string mensagem = erroSql != null && (erroSql.Number == 2601 || erroSql.Number == 2627)
+                ? "Já existe um cliente com esse código ou CPF."
+                : erroSql != null && erroSql.Number == 547
+                    ? "Não é possível excluir este cliente porque existem compras vinculadas a ele."
+                    : erro.Message;
+            MessageBox.Show(mensagem, "Atenção", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
         private bool validarRG()
         {
             string rg = txtRG.Text;
